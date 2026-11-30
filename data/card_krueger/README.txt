@@ -24,7 +24,9 @@ STRUCTURE
 Unit of observation: restaurant x survey wave
 Panel structure:     short (T = 2) panel, indexed by rest_id and period
 Rows:                820
-Unique restaurants:  409 (one restaurant is missing a second-wave record)
+Unique restaurants:  410, but only 409 values of rest_id: rest_id 407 is
+                     used for two different restaurants (a KFC in PA and
+                     a Wendy's in NJ). See Problem Set 3, part 2a.
 Treatment group:     restaurants in New Jersey  (state == "NJ")
 Control group:       restaurants in eastern PA  (state == "PA")
 Pre period:          Feb-Mar 1992  (period == "pre",  post == 0, time == 1)
@@ -46,7 +48,7 @@ empft      numeric    Number of full-time employees (>= 35 hours/week).
 emppt      numeric    Number of part-time employees.
 nmgrs      numeric    Number of managers/assistant managers.
 stwage     numeric    Starting hourly wage at the restaurant (US dollars).
-pentree    numeric    Price of an entree (US dollars).
+pentree    numeric    Price of an entree, including tax (US dollars).
 fte        numeric    Full-time-equivalent employment:
                         empft + nmgrs + 0.5 * emppt.
                       This is the main outcome variable in Card and

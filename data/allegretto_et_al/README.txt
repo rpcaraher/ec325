@@ -65,12 +65,17 @@ logpop                 numeric    log of total county population (control
                                   variable).
 logemp_private         numeric    log of total private-sector employment
                                   in the county (control variable).
-mw_change              0/1        Treatment indicator: equals 1 if the
-                                  county is in a state that raised its
-                                  minimum wage in (or at any time before)
-                                  quarter t, relative to the start of
-                                  the sample. This is the main
-                                  right-hand-side regressor of interest.
+mw_change              0/1        Treatment indicator: equals 1 in a
+                                  quarter in which the county's state
+                                  raised its effective minimum wage
+                                  (mw is higher than in the previous
+                                  quarter), and 0 in every other
+                                  quarter, including the quarters after
+                                  an increase. A typical county has
+                                  about 11 such quarters in 1990-2014;
+                                  the average increase is about 7%.
+                                  This is the main right-hand-side
+                                  regressor of interest.
 
 
 THE PREFERRED SPECIFICATION
@@ -100,14 +105,40 @@ NOTES AND CAVEATS
 - Because the same county is repeated across its several border pairs,
   a plain heteroskedasticity-robust standard error understates the true
   variability. The published paper clusters standard errors two-way on
-  both state and border segment; for pedagogical purposes the problem
-  set uses vcov = "HC1", which gives estimates that are close to but
-  not identical to those in the published tables.
+  both state and border segment. Problem Set 3 starts with
+  vcov = "HC1" and then clusters by state (part 3f).
+- 503 of the 856 county pairs have only one of their two counties in
+  the data. With the county-pair x year-quarter fixed effect, fixest
+  drops these rows as "fixed-effect singletons" (50,300 observations).
 - This panel only contains border counties. Non-border counties have
   been dropped by construction.
 - mw_change is the authors' treatment indicator and does NOT vary
   within a county-quarter; it is a function of the state the county
   sits in.
+
+
+COUNTY COVARIATES (county_cov.csv)
+----------------------------------
+A second file, county_cov.csv, has one row for each of the 568 counties
+in ardz.csv. It is used in Problem Set 3, part 3h (IPW-DiD), and merges
+onto ardz.csv by county_fips.
+
+county_fips     integer    5-digit county FIPS code (same as ardz.csv).
+county_name     character  County name.
+state_name      character  State name.
+region          character  Census region: Northeast, Midwest, South, West.
+dem_share_2004  numeric    Democratic (Kerry) share of all votes cast for
+                           president in the county in 2004 (0 to 1).
+pov_rate_2004   numeric    Percent of people in poverty, all ages, 2004.
+
+Sources:
+- dem_share_2004: MIT Election Data and Science Lab, "County Presidential
+  Election Returns 2000-2016," Harvard Dataverse, doi:10.7910/DVN/VOQCHQ
+  (2016 release, via github.com/MEDSL/county-returns).
+- pov_rate_2004: U.S. Census Bureau, Small Area Income and Poverty
+  Estimates (SAIPE), 2004 state and county estimates.
+- region: U.S. Census Bureau regions (as coded in the Census Bureau's
+  2000-2010 intercensal county population estimates).
 
 
 SUGGESTED CITATION
