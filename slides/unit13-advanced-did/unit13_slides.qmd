@@ -46,7 +46,7 @@ theme_set(theme_minimal(base_size = 16) +
 - Last time, started discussion on **DiD**: Using *control units* instead of *control variables*
 - This time: more on DiD
   - Data-driven matching (IPW-DiD)
-  - Dynamic DiD and event studies
+  - Event studies (dynamic DiD): effects that change over time, and testing for pre-trends
   - Cluster-robust standard errors
 
 
@@ -461,7 +461,7 @@ try_fit <- function(f) {
   ps <- glm(f, data = agg_state_data, family = binomial("logit"))
   w <- agg_state_data |>
     mutate(p = predict(ps, type = "response"),
-           w = if_else(is_expanded == 1, 1, p / (1 - p))) |>
+           w = case_when(is_expanded == 1 ~ 1, TRUE ~ p / (1 - p))) |>
     select(state_id, w)
   m <- feols(uninsured_rate ~ treat_post | state_id + year, weights = ~w,
              data = left_join(aca_exp_data, w, by = "state_id"))
@@ -505,25 +505,35 @@ Your IPW-DiD estimate is only as good as your predictive model! If you leave out
 :::
 
 
-# Dynamic DiD
+# Event Studies (Dynamic DiD)
 
 
-## Introduction to Dynamic DiD {.smaller}
+## Why Event Studies? {.smaller}
 
-- TWFE models can be extended to estimate a **separate** treatment effect for each period
-  - If treatment starts in 2015 and we observe 2015--2018, we can estimate a different effect for each year
-- Why might we want to do this?
-  - Maybe the treatment effect **grows** a few years after a policy comes into effect
-  - Or maybe it **diminishes** over time
-- Dynamic DiD uses **relative time**: the number of periods since the event
-  - If an event occurs in 2015: for **2015, 2016, 2017, ...**, relative time is **0, 1, 2, ...**
-  - For **..., 2012, 2013, 2014**, relative time is **..., -3, -2, -1**
+- So far, DiD gives us **one** number: the average treatment effect over the whole post-period
+- An **event study** (or *dynamic DiD*) estimates a separate effect for **each period**, before and after treatment
+
+. . .
+
+**Reason 1: Dynamic treatment effects**
+
+- Effects often **build up** or **fade out**: firms adjust slowly; subsidies wear off
+- One DiD number averages these together. An event study shows the whole path
+
+. . .
+
+**Reason 2: Testing for pre-trends**
+
+- We also estimate "effects" in the periods *before* treatment, when the policy can't have done anything yet
+- If the treated and control groups were on **parallel trends** (the key assumption of DiD!), these should all be $\approx 0$
+- Our best evidence (not proof) that parallel trends also hold *after* treatment
 
 
+## The Event-Study Model {.smaller}
 
-## The Dynamic DiD Model {.smaller}
-
-- The general dynamic DiD model is:
+- Same logic as standard DiD: the control group's change over time shows what would have happened to the treated group without the policy (parallel trends). What's new: we make that comparison **period by period**
+- Event studies use **relative time** $k$: the number of periods since treatment began
+  - Treatment in 2005: for 2005, 2006, 2007, ..., $k = 0, 1, 2, \ldots$; for ..., 2002, 2003, 2004, $k = \ldots, -3, -2, -1$
 
 . . .
 
@@ -531,31 +541,35 @@ $$
 y_{it} = \sum_{k \neq -1} \delta_k D^k_{it} + a_i + \tau_t + \mu_{it}
 $$
 
+- $y_{it}$, $a_i$, $\tau_t$, and $\mu_{it}$ are the same as in our TWFE model
+- $D^k_{it} = 1$ if unit $i$ is in the treated group AND period $t$ is relative time $k$ (always $0$ for control units)
+- We **omit** $k = -1$, the period just before treatment, as the reference category (the "dummy variable trap" again)
+
+
+## What Does $\hat{\delta}_k$ Measure? {.smaller}
+
+- Because $k = -1$ is omitted, each $\hat{\delta}_k$ is a **2×2 DiD** comparing relative period $k$ with $k = -1$:
+
+$$
+\hat{\delta}_k = \underbrace{(\bar{y}_{T,k} - \bar{y}_{T,-1})}_{\text{change for treated group}} - \underbrace{(\bar{y}_{C,k} - \bar{y}_{C,-1})}_{\text{change for control group}}
+$$
+
+- Same answer differencing across groups first: the treated--control **gap** at $k$ minus the gap at $k = -1$
+
 . . .
 
-where:
+- $k \geq 0$: $\hat{\delta}_k$ is the **treatment effect** $k$ periods after adoption (if parallel trends holds)
+- $k \leq -2$: $\hat{\delta}_k$ is a **pre-trend** test. Treatment hasn't happened yet, so under parallel trends these should be $\approx 0$. We often use statistical significance tests here to make this determination.
 
-- $y_{it}$, $a_i$, $\tau_t$, and $\mu_{it}$ are the same as in our TWFE model
-- $D^k_{it}$ is a dummy that equals $1$ if unit $i$ is in the treated group AND period $t$ is relative time $k$, and $0$ otherwise
-- **Important:** We **omit** the dummy for $k=-1$ (the period just before treatment) as the reference category
-- For $k \geq 0$, $\hat{\delta}_k$ traces out the effect of the policy after adoption, *relative* to $k=-1$
-- For $k \leq -2$, $\hat{\delta}_k$ traces out the "effect" *before* adoption, *relative* to $k=-1$
-
-
-## Why Omit $k=-1$? {.smaller}
-
-- Same reason we omit a reference category with any set of dummy variables --- to avoid perfect collinearity (the "dummy variable trap")
-- We choose $k=-1$ because it's the natural baseline:
-  - All estimates are then interpreted as the treatment effect *relative to the period just before treatment*
-  - $\hat{\delta}_0$: effect in the year of treatment relative to the year before
-  - $\hat{\delta}_1$: effect one year after treatment relative to the year before
-  - $\hat{\delta}_{-3}$: "effect" three years before treatment relative to the year before (should be $\approx 0$!)
+::: aside
+$\bar{y}_{T,k}$ and $\bar{y}_{C,k}$ are the treated and control group means in relative period $k$. The formula is exact with one adoption date and a balanced panel, as in our example.
+:::
 
 
 ## Example Data Structure {.smaller}
 
 - In a normal DiD, we have a single `treat_post` column
-- In dynamic DiD, we replace it with a **dummy for each relative time period** interacted with treatment
+- In an event study, we replace it with a **dummy for each relative time period** interacted with treatment
 - Shown: one treated unit (1) and one control unit (3)
 
 . . .
@@ -591,118 +605,137 @@ options(old_width)
 ```
 
 
-## Dynamic DiD Example: An Environmental Policy {.smaller}
+## A Shortcut: One Factor Variable {.smaller}
 
-- Simulated: 50 cities, 1995--2010; 25 enact an *environmental policy* in 2005, 25 do not
-- The policy's effect on manufacturing employment *grows* over time
+- Instead of a dummy for every $k$: build **one** relative-time variable, make it a **factor**, and set $-1$ as the reference level
+- Code control units as $-1$ too: they sit in the reference category, so all of their dummies are $0$
+
+. . .
+
+```{r}
+#| echo: true
+
+did_ex_tab <- did_ex_tab |>
+  mutate(rel_t_treat = case_when(treatment_group == 1 ~ rel_t,
+                                 TRUE ~ -1),
+         rel_t_treat.f = relevel(as.factor(rel_t_treat), ref = "-1"))
+```
+
+```{r}
+did_ex_tab |>
+  filter(unit_id %in% c(1, 3)) |>
+  select(unit_id, year, treatment_group, rel_t_treat.f) |>
+  as.data.frame()
+```
+
+- `feols()` makes one dummy per level, leaving out $-1$: the same dummies as before
+
+## Example: An Environmental Policy {.smaller}
+
+- Simulated: 50 cities, 1995--2010; 25 adopt an *environmental policy* in 2005, 25 never do
+- The policy's effect on manufacturing jobs *grows*: $-150$ at $k = 0$, $-300$, $-450$, then $-500$ from $k = 3$ on
 
 ```{r}
 #| label: sim-env
 #| output: false
 
-set.seed(456)
+set.seed(12)
 n_cities <- 50
 years_e <- 1995:2010
-TREATMENT_YEAR <- 2005
-
-panel_env <- expand.grid(city_id = 1:n_cities, year = years_e)
-
-control_cities <- sample(1:n_cities, 25)
-city_lookup <- data.frame(city_id = 1:n_cities) |>
-  mutate(
-    treated_group = ifelse(city_id %in% control_cities, 0, 1),
-    adoption_year = ifelse(treated_group == 1, TREATMENT_YEAR, Inf)
-  )
 
 get_true_effect <- function(relative_year) {
   case_when(
     relative_year < 0 ~ 0,
-    relative_year == 0 ~ -100,
+    relative_year == 0 ~ -150,
     relative_year == 1 ~ -300,
     relative_year == 2 ~ -450,
     relative_year >= 3 ~ -500
   )
 }
 
-city_fes <- rnorm(n_cities, 1000, 150)
-year_fes <- rnorm(length(years_e), 50, 20)
+cities <- tibble(
+  city_id = 1:n_cities,
+  treated_group = as.numeric(city_id %in% sample(1:n_cities, 25)),
+  city_fe = rnorm(n_cities, 3000, 400)
+)
 
-group_level_gap <- 400
+# Common decline in manufacturing plus year-to-year shocks
+year_effects <- tibble(
+  year = years_e,
+  year_fe = -25 * (years_e - 1995) + rnorm(length(years_e), 0, 30)
+)
 
-final_simulated_data <- panel_env |>
-  left_join(city_lookup, by = "city_id") |>
+final_simulated_data <- expand_grid(city_id = 1:n_cities, year = years_e) |>
+  left_join(cities, by = "city_id") |>
+  left_join(year_effects, by = "year") |>
   mutate(
-    city_fe = city_fes[city_id] + treated_group * group_level_gap,
-    year_fe = year_fes[year - min(years_e) + 1],
-    relative_year = year - adoption_year,
-    true_effect = get_true_effect(relative_year),
-    manufacturing_emp = city_fe + year_fe + true_effect + rnorm(n(), 0, 50)
-  ) |>
-  select(city_id, year, treated_group, adoption_year, manufacturing_emp)
-
-final_simulated_data <- final_simulated_data |>
-  mutate(post = case_when(year >= 2005 ~ 1, TRUE ~ 0),
-    treat_post = treated_group * post,
     rel_t = year - 2005,
-    rel_t_treat = case_when(treated_group == 1 ~ rel_t, TRUE ~ 0))
+    true_effect = case_when(treated_group == 1 ~ get_true_effect(rel_t), TRUE ~ 0),
+    manufacturing_emp = city_fe + 300 * treated_group + year_fe + true_effect +
+      rnorm(n(), 0, 180),
+    post = case_when(year >= 2005 ~ 1, TRUE ~ 0),
+    treat_post = treated_group * post,
+    rel_t_treat = case_when(treated_group == 1 ~ rel_t, TRUE ~ -1),
+    rel_t_treat.f = relevel(as.factor(rel_t_treat), ref = "-1")
+  )
 
 final_simulated_data <- dummy_cols(final_simulated_data,
   select_columns = "rel_t_treat", remove_selected_columns = FALSE)
-
-final_simulated_data <- final_simulated_data |>
-  mutate(rel_t_treat_0 = rel_t_treat_0 * treated_group)
-
-
-final_simulated_data <- final_simulated_data |>
-  mutate(rel_t_treat.f = as.factor(rel_t_treat),
-    rel_t_treat.f = relevel(rel_t_treat.f, ref = "-1"))
-
 ```
 
 ```{r}
-#| fig-height: 4.2
+#| fig-height: 3.6
 env_trends <- final_simulated_data |>
   group_by(year, treated_group) |>
   summarize(mean_emp = mean(manufacturing_emp), .groups = 'drop') |>
-  mutate(Group = if_else(treated_group == 1, "Treated Cities", "Control Cities"))
+  mutate(Group = case_when(treated_group == 1 ~ "Treated Cities",
+                           TRUE ~ "Control Cities"))
 
 ggplot(env_trends, aes(x = year, y = mean_emp, color = Group)) +
   geom_line(linewidth = 1.2) +
   geom_point(size = 2.5) +
   geom_vline(xintercept = 2004.5, linetype = "dashed", color = "gray40") +
-  annotate("text", x = 2004.3, y = 1150, label = "Policy\nAdopted", hjust = 1, size = 4) +
+  annotate("text", x = 2004.3, y = 3320, label = "Policy\nAdopted", hjust = 1, size = 4) +
   scale_color_manual(values = c("Control Cities" = "#E69F00", "Treated Cities" = "#0072B2")) +
   labs(x = "Year", y = "Mean Manufacturing Employment",
     title = "Manufacturing Employment: Treated vs. Control Cities",
-    subtitle = "Parallel pre-trends, then growing divergence after 2005")
+    subtitle = "Are the pre-2005 trends parallel? Hard to tell by eye")
 ```
 
-::: aside
-Note: figure generated using simulated data. True effects: $-100$ at $k=0$, growing to $-500$ by $k=3$.
-:::
+- Before 2005, the gap between the lines bounces between about 150 and 300 jobs. A pre-trend, or just noise?
 
 
+## Estimating the Event Study {.smaller}
 
-## Estimating the Dynamic Model {.smaller}
+- **The long way:** one dummy for each $k$, leaving out `rel_t_treat_-1`
 
 ```{r}
 #| echo: true
 
-dyn_did <- feols(manufacturing_emp ~ `rel_t_treat_-10` + `rel_t_treat_-9` +
+dyn_did_long <- feols(manufacturing_emp ~ `rel_t_treat_-10` + `rel_t_treat_-9` +
     `rel_t_treat_-8` + `rel_t_treat_-7` + `rel_t_treat_-6` +
     `rel_t_treat_-5` + `rel_t_treat_-4` + `rel_t_treat_-3` +
     `rel_t_treat_-2` + `rel_t_treat_0` + `rel_t_treat_1` +
     `rel_t_treat_2` + `rel_t_treat_3` + `rel_t_treat_4` +
-    `rel_t_treat_5` |
-    city_id + year,
+    `rel_t_treat_5` | city_id + year,
     vcov = "HC1",
     data = final_simulated_data)
 ```
 
-- Note: we leave `rel_t_treat_-1` (the period right before treatment) out of the formula: it's the reference category
-- Each coefficient = treatment effect at that relative time, compared to $k = -1$
+. . .
 
-## Interpreting the Results {.smaller}
+- **The shortcut:** the factor variable, with $-1$ as the reference level. Same estimates, one term
+
+```{r}
+#| echo: true
+
+dyn_did <- feols(manufacturing_emp ~ rel_t_treat.f | city_id + year,
+                 vcov = "HC1",
+                 data = final_simulated_data)
+```
+
+
+## Event-Study Results {.smaller}
 
 ```{r}
 #| echo: true
@@ -713,67 +746,36 @@ summary(dyn_did)
 
 ## Interpreting the Coefficients {.smaller}
 
-Each $\hat{\delta}_k$ is the estimated treatment effect at relative time $k$, **relative to $k = -1$**
+Each $\hat{\delta}_k$ is a DiD: treated cities' change from $k = -1$ to $k$, minus control cities' change
 
-- $\hat{\delta}_{-3} \approx -30$: Three years before adoption, treated cities had 30 fewer manufacturing jobs than control cities *compared to one year before adoption*. Not statistically different from zero $\rightarrow$ no sign of a pre-trend.
+- $\hat{\delta}_0 \approx -150$ (statistically significant)
+  - **Colloquially:** in the adoption year, treated cities had about 150 fewer jobs than control cities (relative to the year before treatment)
+  - **Literally:** from $k = -1$ to $k = 0$, treated cities lost 272 jobs and control cities lost 122: $-272 - (-122) = -150$
+- $\hat{\delta}_3 \approx -489$ (statistically significant)
+  - **Colloquially:** three years after adoption, treated cities had about 490 fewer jobs than control cities (relative to the year before treatment)
+  - **Literally:** from $k = -1$ to $k = 3$, treated cities lost 682 jobs and control cities lost 193: $-682 - (-193) = -489$
+- Important: The coefficients are *not* levels of employment --- they are *difference-in-differences estimates* between treated and control cities, benchmarked to $k = -1$
+  - In levels, treated cities still had *more* jobs than control cities in 2005 (2,840 vs. 2,780): their lead shrank from 210 to 60 jobs. "150 fewer" is relative to that $k = -1$ gap
 
-- $\hat{\delta}_0 \approx -119$: In the adoption year, treated cities lost about 120 manufacturing jobs relative to control cities *compared to one year before adoption*. Statistically significant!
-
-- $\hat{\delta}_3 \approx -500$: Three years after adoption, the gap had grown to about 500 fewer jobs. Statistically significant!
-
-. . .
-
-**Key points:**
-
-- The coefficients are *not* the level of employment --- they are *differences* between treated and control, benchmarked to the period just before the policy
-
-- If $\hat{\delta}_{-5} = 0$ and $\hat{\delta}_{-2} = 0$ but $\hat{\delta}_0 = -100$, that's the pattern parallel trends predicts: nothing happening pre-treatment, then a break at the policy date
-
-
-
-## Pre-Treatment Results and Parallel Trends {.smaller}
-
-- Why estimate effects *before* the policy occurs? To check for **pre-trends**: evidence for (not proof of) our key assumption, **parallel trends**
-  - This is what Card (1990) couldn't show with only one pre-period year
-
-. . .
-
-- $\hat{\delta}_{-3}$ is the treated--control gap at $k = -3$ relative to the gap at $k = -1$. If both groups were on the same trajectory, the gap wasn't changing $\rightarrow$ $\hat{\delta}_{-3} \approx 0$
-- If the pre-treatment $\hat{\delta}_k$'s are large and significant, the groups were drifting apart *before* the policy: any post-treatment divergence might just continue that trend
-
-. . .
-
-- Here, 8 of our 9 pre-treatment coefficients are close to zero. $\hat{\delta}_{-10}$ is significant at 5%, but with 9 tests, one false positive is not unusual: no *pattern* $\rightarrow$ **good evidence for parallel trends**
-
-::: {.callout-warning}
-A *pattern* of significant pre-treatment coefficients (e.g., a steady drift): **red flag!** Your control group is probably not valid
-:::
 
 
 
 ## The Event-Study Plot {.smaller}
 
-- Often, it is hard to read that many coefficients, so we plot them as an **event-study plot**
+- It is hard to read that many coefficients, so we plot them as an **event-study plot**
 - We plot each coefficient (setting $k=-1$ to $0$) with its 95% confidence interval
 
 . . .
 
 ```{r}
-#| fig-height: 3.7
+#| fig-height: 3.0
 
-est_tab <- as_tibble(dyn_did$coeftable) |>
-  rownames_to_column(var = "coefname") |>
-  mutate(
-    est = Estimate,
-    ci95_l = confint(dyn_did)[,1],
-    ci95_u = confint(dyn_did)[,2],
-    rel_t = c(-10:-2, 0:5))
-
-omitted_lvl <- tibble(coefname = "ref", rel_t = -1, est = 0,
-  ci95_l = 0, ci95_u = 0, Estimate = 0)
-
-est_tab <- est_tab |>
-  bind_rows(omitted_lvl) |>
+est_tab <- tibble(
+    rel_t = c(-10:-2, 0:5),
+    est = coef(dyn_did),
+    ci95_l = confint(dyn_did)[, 1],
+    ci95_u = confint(dyn_did)[, 2]) |>
+  bind_rows(tibble(rel_t = -1, est = 0, ci95_l = 0, ci95_u = 0)) |>
   arrange(rel_t)
 
 ggplot(data = est_tab) +
@@ -786,13 +788,13 @@ ggplot(data = est_tab) +
   coord_cartesian(ylim = c(-700, 300)) +
   scale_x_continuous(breaks = seq(-10, 5, 1)) +
   labs(x = "Years Relative to Policy Adoption",
-    y = "Estimated Effect on Employment",
+    y = "Effect on Employment",
     title = "Event Study: Environmental Policy & Manufacturing Employment",
     subtitle = "Reference period: k = -1 (one year before adoption)")
 ```
 
-- **Left of the dashed line:** the pre-trends check. **Right of it:** the policy's effect, growing over time
-
+- **Left of the dashed line:** all 9 pre-treatment estimates ($-59$ to $+90$) have CIs that include 0 (smallest p = 0.23). The raw gap's bouncing was **noise**, not a pre-trend: good evidence for parallel trends
+- **Right of it:** the effect grows to about $-490$ jobs by $k = 3$
 
 
 ## A Warning: Staggered Adoption {.smaller}
@@ -809,19 +811,19 @@ Under staggered adoption, simple TWFE (static or dynamic) can be very biased **w
 :::
 
 
-## Dynamic DiD: Key Takeaways
+## Event Studies: Key Takeaways {.smaller}
 
-1. Dynamic DiD estimates treatment effects that **evolve over time**
+::: {.nonincremental}
+1. Event studies estimate a separate effect for **each period**: to see **dynamic effects**, and to **test for pre-trends**
 
-2. The model uses **relative time** ($k$), not calendar time
+2. We **omit** $k=-1$: each $\hat{\delta}_k$ is a 2×2 DiD comparing period $k$ with $k = -1$
 
-3. We **omit** $k=−1$ (period just before treatment) as the reference category
+3. Pre-treatment coefficients ($k \leq -2$) test for **pre-trends**: evidence for parallel trends, not proof. They should be $\approx 0$, with no pattern (a steady drift toward the post-treatment effect is a red flag)
 
-4. Pre-treatment coefficients ($k < -1$) check for **pre-trends**: evidence for parallel trends, not proof --- they should be $\approx 0$, with no pattern
+4. A **factor variable** with reference level $-1$ replaces the long list of dummies
 
-5. Present your results using an **event study plot**
-
-6. The simple TWFE model can **fail under staggered adoption** when effects change over time
+5. Simple TWFE can **fail under staggered adoption** when effects change over time
+:::
 
 
 # Cluster-Robust Standard Errors
@@ -829,24 +831,21 @@ Under staggered adoption, simple TWFE (static or dynamic) can be very biased **w
 
 ## The Core Problem: An Intuitive Example {.smaller}
 
-- Imagine you want to know the average height of 5th graders in a city
+::: {.nonincremental}
+- A school district wants to test a new reading program on its 1,500 5th graders: 50 classrooms of 30 students. It has two ways to run the experiment:
+:::
 
-- You have two sampling options:
-
-- **Plan A (Simple Random Sample):** Randomly select 1,000 5th graders from across the whole city
-
-- **Plan B (Cluster Sample):** Randomly select 40 classrooms and measure all 25 students in each
-
-- Both plans give you $N = 1{,}000$ observations. But are they the same?
-
-- **No!** In Plan B, students in the same class are more similar to each other (shared teacher, neighborhood, etc.). They are not *independent!*
+- **Plan A (assign students):** flip a coin for each *student*. Treated and untreated students sit in the same classrooms
+- **Plan B (assign classrooms):** flip a coin for each *classroom*. All 30 students in a classroom get the program, or none do
+- Both plans give you $N = 1{,}500$ test scores. Do they tell you the same amount about the program?
+- **No!** Students in the same classroom share a teacher, so their scores move together: they are not *independent*. In Plan B, if a few treated classrooms happen to have great teachers, the program looks good even if it does nothing
 
 
 ## What is a "Cluster"? {.smaller}
 
 - A **cluster** is a group of observations that are more similar to each other than to observations in other groups
 
-- Errors from our regression are *correlated within the cluster*
+- Errors from our regression are *correlated within the cluster*: if one student in a class has a higher error term, her classmates probably do too
 
 - But errors from our regression are still *independent between clusters*
 
@@ -865,47 +864,35 @@ Under staggered adoption, simple TWFE (static or dynamic) can be very biased **w
 
 ## The Statistical Violation {.smaller}
 
-- This violates **GM2 (random sampling)**: observations are no longer independent (heteroskedasticity broke GM5 in Unit 9)
-- If one student in a class has a higher *error term*, her classmates probably do too $\rightarrow$ correlated errors within each cluster
+- The usual SE formula assumes two things about the errors: each has the **same variance** (GM5), and they are **uncorrelated across observations** (GM2, random sampling)
+- Heteroskedasticity broke the first (Unit 9). Clustering breaks the second: classmates' errors move together
 
 . . .
 
-- Just like **heteroskedasticity**, clustered errors will **not bias** your coefficient estimate $\hat{\beta}$
+- Just like **heteroskedasticity**, clustered errors will **not bias** your coefficient estimate $\hat{\beta}$, as long as the classroom shock is unrelated to treatment (GM4)
 - But our usual standard errors are often far **too small**: t-statistics too big, p-values too small, confidence intervals too narrow
 
 . . .
 
-- This leads to **Type I errors (false positives)**: concluding there is an effect when, in reality, there is none
+- This leads to **too many Type I errors (false positives)**: concluding there is an effect when, in reality, there is none
 - We usually accept a 5% false positive rate ($\alpha = 0.05$). Ignoring clustering can push it far higher...
 - ...all while R tells us the p-value is 0.03!
-
-
-## Why DiD Needs Clustered SEs {.smaller}
-
-- DiD follows the *same states* over *many years*: a state's errors are correlated from year to year, so each state is a cluster
-- Bertrand, Duflo, and Mullainathan (2004) made up **fake ("placebo") state laws**, assigned at random, and estimated their "effects" on women's wages with DiD
-
-. . .
-
-- The laws were fake, so the true effect was zero. Yet with about 20 years of state-level data, the usual standard errors found a "significant" effect at 5% for **up to 45% of the fake laws**
-- Their fix: allow errors to be correlated within each state (cluster by state)
-
 
 
 ## Simulation: Setup {.smaller}
 
 - Let's see how bad this problem gets with a simulation
-- We generate data where the **true treatment effect is zero**, so *any* rejection of $H_0$ is a **Type I error**
-- Treatment is assigned to **whole clusters** (like a state policy): every student in a classroom is treated, or none is
+- The **true treatment effect is zero**, so *any* rejection of $H_0$ is a **Type I error**
+- This is **Plan B**: treatment is assigned to **whole classrooms**, so every student in a classroom is treated, or none is
 
 . . .
 
 | Parameter | Value | Meaning |
-|:----------|:-----:|:--------|
+|:-----------------------|:-----:|:---------------------------------------------|
 | Number of clusters ($G$) | 50 | e.g., 50 classrooms |
 | Observations per cluster | 30 | e.g., 30 students per classroom |
 | Total observations ($N$) | 1,500 | $50 \times 30$ |
-| ICC | 0.5 | 50% of the variation in $y$ is between clusters |
+| ICC (intraclass correlation) | 0.5 | Correlation between two classmates' errors: $\sigma^2_{\text{class}} / (\sigma^2_{\text{class}} + \sigma^2_{\text{student}})$, the share of the variance shared by the whole classroom |
 | True treatment effect | **0** | Treatment does *nothing* |
 | Number of simulations | 1,000 | We repeat the experiment 1,000 times |
 
@@ -942,7 +929,8 @@ viz_data <- tibble(
   individual_error = rnorm(n_show * obs_show, 0, sqrt(indiv_var)),
   y = 5 + 0 * treatment + cluster_error + individual_error
 ) |>
-  mutate(Treatment = if_else(treatment == 1, "Treated classroom", "Control classroom"))
+  mutate(Treatment = case_when(treatment == 1 ~ "Treated classroom",
+                               TRUE ~ "Control classroom"))
 
 ggplot(viz_data, aes(x = factor(cluster_id), y = y, color = Treatment)) +
   geom_jitter(width = 0.2, height = 0, size = 2, alpha = 0.6) +
@@ -999,7 +987,7 @@ naive_rej <- mean(results[, "naive_p"] < alpha)
 hc1_rej <- mean(results[, "hc1_p"] < alpha)
 cluster_rej <- mean(results[, "cluster_p"] < alpha)
 
-# Same simulation, but treatment assigned to individual students (Try It slide)
+# Same simulation, but treatment assigned to individual students (Plan A slide)
 run_trial_ind <- function() {
   sim_data <- generate_clustered_data(NUM_CLUSTERS, OBS_PER_CLUSTER, ICC, TRUE_EFFECT)
   sim_data$treatment <- rbinom(nrow(sim_data), 1, 0.5)
@@ -1016,26 +1004,96 @@ naive_rej_ind <- mean(results_ind[, "naive_p"] < alpha)
 cluster_rej_ind <- mean(results_ind[, "cluster_p"] < alpha)
 ```
 
+```{r}
+#| label: pval-hist-fn
+#| cache: false
+
+# One histogram panel per SE method. Bins are 0.05 wide, so the bar left of
+# the red line is exactly the share of tests that reject at alpha = 0.05
+pval_labels <- c(bench_p = "Independent errors, naive SEs",
+                 naive_p = "Naive (iid)",
+                 hc1_p = "HC1 (heteroskedasticity-robust)",
+                 cluster_p = "Cluster-robust")
+pval_colors <- c("Independent errors, naive SEs" = "#009E73",
+                 "Naive (iid)" = "#E69F00",
+                 "HC1 (heteroskedasticity-robust)" = "#D55E00",
+                 "Cluster-robust" = "#0072B2")
+
+pval_hist <- function(res, methods, title) {
+  labs_used <- unname(pval_labels[methods])
+  long <- as_tibble(res[, methods, drop = FALSE]) |>
+    pivot_longer(everything(), names_to = "method", values_to = "pvalue") |>
+    mutate(method = factor(unname(pval_labels[method]), levels = labs_used))
+  rates <- long |>
+    group_by(method) |>
+    summarise(lab = sprintf("Type I error rate: %.1f%%", 100 * mean(pvalue < 0.05)))
+  ggplot(long, aes(x = pvalue, fill = method)) +
+    geom_histogram(breaks = seq(0, 1, by = 0.05), alpha = 0.7, color = "white") +
+    geom_vline(xintercept = 0.05, linetype = "dashed", color = "red") +
+    geom_text(data = rates, aes(x = 0.97, y = Inf, label = lab),
+              inherit.aes = FALSE, hjust = 1, vjust = 1.5, size = 3.8) +
+    annotate("text", x = 0.08, y = Inf, label = "alpha == 0.05", parse = TRUE,
+             hjust = 0, vjust = 1.5, color = "red", size = 3.5) +
+    facet_wrap(~method, nrow = 1) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.25))) +
+    scale_fill_manual(values = pval_colors) +
+    labs(x = "P-Value", y = "Count", title = title) +
+    theme(legend.position = "none")
+}
+```
+
+
+## What Should the P-Values Look Like? {.smaller}
+
+```{r}
+#| label: cluster-sim-bench
+
+# Benchmark: same design with no classroom effect (ICC = 0), so errors are
+# independent and naive SEs are correct
+set.seed(12345981)
+run_trial_bench <- function() {
+  sim_data <- generate_clustered_data(NUM_CLUSTERS, OBS_PER_CLUSTER, 0, TRUE_EFFECT)
+  model <- feols(y ~ treatment, data = sim_data)
+  summary(model, se = "iid")$coeftable["treatment", "Pr(>|t|)"]
+}
+results_bench <- cbind(bench_p = replicate(NUM_SIMS, run_trial_bench()))
+```
+
+- If $H_0$ is true and our SEs are right, a p-value is **equally likely to land anywhere between 0 and 1**
+- Benchmark: the same simulation, but with **no classroom effect** (ICC = 0), so the errors really are independent and naive SEs are right
+
+. . .
+
+```{r}
+#| fig-height: 2.7
+#| cache: false
+pval_hist(results_bench, "bench_p", "Benchmark: independent errors (ICC = 0), true effect = 0")
+```
+
+- A **flat** histogram: about 50 of the 1,000 tests in each bar. About 5% land left of the red line (`r sprintf("%.1f", 100 * mean(results_bench[, "bench_p"] < 0.05))`% here: simulation noise), the Type I error rate we accept with $\alpha = 0.05$
+
 
 ## Results: Naive OLS and HC1 {.smaller}
 
 ```{r}
-cat("--- Type I Error Rate (Expected: 5%) ---\n\n")
-cat(sprintf("1. Naive (iid) Standard Errors:              %.1f%%\n", naive_rej * 100))
-cat(sprintf("2. Heteroskedasticity-Robust (HC1) Errors:   %.1f%%\n", hc1_rej * 100))
+#| fig-height: 2.7
+#| cache: false
+pval_hist(results, c("naive_p", "hc1_p"),
+          "Treatment assigned to classrooms (true effect = 0)")
 ```
+
+- Compare with the flat benchmark: here the p-values pile up to the left of the red line
 
 . . .
 
-- Naive OLS: **massive** over-rejection. We are committing Type I errors far more than 5% of the time
-- HC1 (our usual `vcov = "HC1"` fix): still way too many false positives!
-  - HC1 corrects for *heteroskedasticity* but **not** for *within-cluster correlation*
+- Naive and HC1 (our usual `vcov = "HC1"` fix): **massive** over-rejection, far more than 5%. HC1 corrects for *heteroskedasticity*, **not** *within-cluster correlation*
+- Not driven by the high ICC: at ICC = 0.05, naive SEs still reject about 20% of the time
 - Neither of our usual standard error approaches works here. We need something new.
 
 
 ## The Solution: Cluster-Robust Standard Errors {.smaller}
 
-- **Cluster-Robust Standard Errors (CRSEs)** allow correlated errors *within* clusters (but not *between* them). Recall Unit 9's robust (HC1) formula:
+- **Cluster-Robust Standard Errors (CRSEs)** allow correlated errors *within* clusters (but not *between* them). Recall Unit 9's robust formula:
 
 $$
 se(\hat{\beta}_1)^2 = \frac{\sum_{i=1}^{n} (x_i - \bar{x})^2 \, (\hat{\mu}_i)^2}{SST_x^2}
@@ -1052,7 +1110,7 @@ $$
 . . .
 
 - If treatment is the same for everyone in a cluster, so is $(x_i - \bar{x})$: correlated errors pile up instead of canceling $\rightarrow$ a bigger SE
-- **Rule of thumb:** the "effective sample size" is closer to $G$ than to $N$ (here, about 100, not 1,500)
+- Here, with treatment assigned by classroom, the "effective sample size" is about 100, not 1,500: closer to $G$ than to $N$
 
 
 
@@ -1060,6 +1118,7 @@ $$
 
 - With `fixest`, implementing CRSEs is easy
 - Instead of `vcov = "HC1"`, use `cluster = "your_cluster_var"`
+- CRSEs are also robust to heteroskedasticity, so `cluster =` **replaces** `vcov = "HC1"`: you don't need both. This updates Unit 9's "always use HC1" rule
 
 . . .
 
@@ -1067,10 +1126,10 @@ $$
 #| echo: true
 #| eval: false
 
-# Naive standard errors (WRONG with clustered data)
+# Naive (iid) SEs: too small when treatment is assigned to whole clusters
 model <- feols(y ~ treatment, data = my_data, vcov = "iid")
 
-# Heteroskedasticity-robust (ALSO WRONG with clustered data)
+# HC1: ALSO too small when treatment is assigned to whole clusters
 model <- feols(y ~ treatment, data = my_data, vcov = "HC1")
 
 # Cluster-robust standard errors (CORRECT)
@@ -1085,47 +1144,29 @@ model <- feols(y ~ treatment, data = my_data, cluster = "cluster_id")
 ## Now Let's See If CRSEs Fix the Problem {.smaller}
 
 ```{r}
-#| fig-height: 3.6
-results_long_all <- as_tibble(results) |>
-  pivot_longer(everything(), names_to = "method", values_to = "pvalue") |>
-  mutate(method = case_when(
-    method == "naive_p" ~ "1. Naive (iid)",
-    method == "hc1_p" ~ "2. HC1 (Heteroskedasticity-Robust)",
-    method == "cluster_p" ~ "3. Cluster-Robust"
-  ))
-
-ggplot(results_long_all, aes(x = pvalue, fill = method)) +
-  geom_histogram(bins = 20, alpha = 0.7, color = "white") +
-  geom_vline(xintercept = 0.05, linetype = "dashed", color = "red") +
-  facet_wrap(~method, ncol = 3) +
-  annotate("text", x = 0.2, y = 140, label = "alpha == 0.05", parse = TRUE,
-           color = "red", size = 3.5) +
-  scale_fill_manual(values = c("1. Naive (iid)" = "#E69F00",
-                                "2. HC1 (Heteroskedasticity-Robust)" = "#D55E00",
-                                "3. Cluster-Robust" = "#0072B2")) +
-  labs(x = "P-Value", y = "Count",
-    title = "P-Value Distributions Under the Null (True Effect = 0)",
-    subtitle = sprintf("Type I error rates --- Naive: %.0f%% | HC1: %.0f%% | Cluster-Robust: %.0f%%",
-                      naive_rej * 100, hc1_rej * 100, cluster_rej * 100)) +
-  theme(legend.position = "none")
+#| fig-height: 3.4
+#| cache: false
+pval_hist(results, c("naive_p", "hc1_p", "cluster_p"),
+          "Treatment assigned to classrooms (true effect = 0)")
 ```
 
-- Under $H_0$, p-values should be spread evenly (a flat histogram). Naive and HC1: they pile up near zero
+- As before, naive and HC1 p-values pile up near zero
 - **Cluster-robust SEs: roughly flat, with a Type I error rate close to the target 5%!**
-- Even with correct SEs, 5% of tests reject by chance: remember $\hat{\delta}_{-10}$ in our event study?
+- Even with correct SEs, about 5% of tests of a true null will still reject, just by chance
 
 
-## Try It: Assign Treatment to Students {.smaller}
+## What If We Assign Treatment to Students? {.smaller}
 
-- Same simulation, one change: assign treatment to **individual students** instead of whole classrooms (the ICC is still 0.5)
+- Same simulation, but now **Plan A**: assign treatment to **individual students** instead of whole classrooms (the ICC is still 0.5)
 - Predict: what happens to the naive (iid) Type I error rate? Do we still need to cluster?
 
 . . .
 
 ```{r}
-cat("--- Type I Error Rate, treatment assigned to students (Expected: 5%) ---\n\n")
-cat(sprintf("1. Naive (iid) Standard Errors:              %.1f%%\n", naive_rej_ind * 100))
-cat(sprintf("2. Cluster-Robust Standard Errors:           %.1f%%\n", cluster_rej_ind * 100))
+#| fig-height: 2.7
+#| cache: false
+pval_hist(results_ind, c("naive_p", "cluster_p"),
+          "Treatment assigned to students (true effect = 0)")
 ```
 
 . . .
@@ -1135,11 +1176,27 @@ cat(sprintf("2. Cluster-Robust Standard Errors:           %.1f%%\n", cluster_rej
 
 
 
+## Why DiD Needs Clustered SEs {.smaller}
+
+- A state policy is **Plan B with states**: treatment is assigned to whole states, not to individual people
+- And DiD follows the *same states* over *many years*: a state's errors are correlated from year to year, so each state is a cluster
+
+. . .
+
+- Bertrand, Duflo, and Mullainathan (2004) made up **fake ("placebo") state laws**, assigned at random, and estimated their "effects" on women's wages with DiD
+- The laws were fake, so the true effect was zero. Yet with about 20 years of state-level data, the usual standard errors found a "significant" effect at 5% for **up to 45% of the fake laws**
+- Their fix: allow errors to be correlated within each state (cluster by state)
+
+
 ## CRSEs in the ACA Example {.smaller}
 
 - Medicaid expansion is a **state-level** policy, so we cluster by state. Here is our IPW-DiD:
 
 . . .
+
+```{r}
+options(scipen = 0)
+```
 
 ```{r}
 #| echo: true
@@ -1152,6 +1209,10 @@ did_ipw_crse <- feols(uninsured_rate ~ treat_post | state_id + year,
 summary(did_ipw_crse)
 ```
 
+```{r}
+options(scipen = 999)
+```
+
 - The coefficient is unchanged ($-6.24$): clustering does not affect the point estimate
 - The SE roughly doubles (HC1: 0.38), so the 95% CI widens to include the true $-5$. These are the CIs in our naive vs. IPW table
 
@@ -1159,28 +1220,26 @@ summary(did_ipw_crse)
 
 ## Choosing the Right Cluster Level {.smaller}
 
-- So, *like* heteroskedasticity-robust SEs, easy to correct for
-- But *unlike* heteroskedasticity-robust SEs, we have to choose how we think the clusters are defined
-  - City data: cluster at the city-level? State-level? County?
-  - Individual data: hospital-level? County-level?
-- **General rule: cluster at the level of treatment assignment**
-  - State-level policy $\rightarrow$ cluster by state; school-level program $\rightarrow$ cluster by school
-  - Panel data: each unit's observations over time form a cluster
+- Unlike heteroskedasticity-robust SEs, CRSEs make us choose how the clusters are defined
+  - City data: cluster by city? County? State?
+  - Individual data: by hospital? County?
+- Start from the level of treatment assignment: a school-level program $\rightarrow$ cluster by school
 - You generally need at least 30--50 clusters for CRSEs to work well
   - With only 2 cities, as in Card (1990), clustering can't work: that's why we skipped those SEs in Unit 12
-- When in doubt, cluster at a broader level (e.g., state rather than county) --- this will usually result in more conservative SEs
+- When in doubt, cluster at a broader level (e.g., state rather than county), as long as you still have 30--50 clusters. This usually gives more conservative SEs
 
 
 
 ## CRSEs: Key Takeaways
 
+::: {.nonincremental}
 - **Clustering is everywhere:** Data often comes in groups (classrooms, states, individuals over time)
 
-- **Ignoring it is dangerous:** It leads to a massive inflation of **Type I errors** (false positives)
+- **Ignoring it can be dangerous:** When treatment is assigned to whole clusters, it leads to a massive inflation of **Type I errors** (false positives)
 
-- **Use cluster-robust standard errors:** They provide reliable inference by relaxing the independence assumption
+- **Use cluster-robust standard errors:** They allow errors to be correlated within clusters (and handle heteroskedasticity too)
 
 - **Cluster at the level of treatment assignment** (e.g., state-level policy $\rightarrow$ cluster by state)
 
 - You generally need at least 30--50 clusters for CRSEs to work well
-
+:::
