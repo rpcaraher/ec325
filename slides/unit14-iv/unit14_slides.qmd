@@ -52,22 +52,6 @@ theme_set(theme_minimal(base_size = 16) +
 - Today: a different angle on causal inference --- **instrumental variables (IV)**
 
 
-## The Promise of IV
-
-- IV asks a *very* different question:
-
-. . .
-
-> *"Can we find some external force that 'shakes up' our endogenous variable in a way that has nothing to do with the things biasing OLS?"*
-
-. . .
-
-- If yes, we can use that external force --- the **instrument** --- to recover the causal effect
-
-- If no, we have to keep looking
-
-
-
 # The Endogeneity Problem
 
 
@@ -92,55 +76,6 @@ $$
   1. **Omitted variable bias**
   2. **Selection bias**
   3. **Reverse causality**
-
-
-## Source 1: Omitted Variable Bias {.smaller}
-
-- We have discussed this a lot!
-- Suppose we want to estimate the effect of **education on wages**
-
-. . .
-
-$$
-wage_i = \beta_0 + \beta_1 educ_i + \mu_i
-$$
-
-. . .
-
-- **Ability** affects both education choices and wages
-- We can't measure ability $\rightarrow$ it gets absorbed into $\mu_i$
-- Result: $Cov(educ, \mu) \neq 0$, OLS is biased
-- This is the classic "ability bias"
-
-
-## Source 2: Selection Bias {.smaller}
-
-- Want to estimate the effect of **health insurance on health outcomes**
-
-. . .
-
-- Healthier people are *more likely* to purchase insurance
-- People with insurance are healthier *because* they were healthier to begin with
-- The comparison group is contaminated by selection
-
-. . .
-
-- Result: $Cov(insurance, \mu) \neq 0$, OLS overstates how much insurance "causes" good health
-
-
-## Source 3: Reverse Causality {.smaller}
-
-- Want to estimate the effect of **police on crime**
-
-. . .
-
-- High-crime areas get more police deployed
-- Causation runs both ways: police $\to$ crime, *and* crime $\to$ police
-- OLS conflates the two
-
-. . .
-
-- Result: positive correlation between police and crime --- making it look like police *cause* crime!
 
 
 ## Common Thread
@@ -307,7 +242,7 @@ The instrument affects $Y$ **only through** $X$. There is no direct effect of $Z
 
 
 
-# Graphical Intuition: The IV DAG
+<!-- # Graphical Intuition: The IV DAG
 
 
 ```{r}
@@ -452,7 +387,7 @@ draw_iv_dag(show_mu = TRUE, show_z = TRUE, show_excluded = TRUE)
 
 - The exclusion restriction is what we *don't* see: no direct $Z \to Y$ arrow
 - $Z$ can reach $Y$ **only** by going through $X$
-- This is what makes IV identify $\beta$
+- This is what makes IV identify $\beta$ -->
 
 
 # Simulating Angrist & Evans
@@ -574,17 +509,6 @@ ggplot(exclusion_check, aes(x = samesex_lab, y = prop_worked)) +
          x = "Sex composition of first two children",
          y = "Share of mothers working")
 ```
-
-
-## Reading the Reduced-Form
-
-- The difference is small (around a percentage point)
-- Consistent with the effect operating through fertility, not directly
-
-. . .
-
-- This **doesn't prove** excludability --- we still rely on the economic argument
-- But it's at least *consistent* with the assumption
 
 
 
@@ -734,7 +658,7 @@ outcome ~ exogenous_controls | fixed_effects | endogenous ~ instrument(s)
 | `endogenous ~ instrument(s)` | The first-stage formula |
 
 
-## A Bare-Bones IV {.smaller}
+## A Basic IV {.smaller}
 
 ```{r}
 #| echo: true
@@ -785,85 +709,7 @@ tsls_ctrl <- feols(mom_worked ~ age + education |
 . . .
 
 - Use this for variables you want to control for that aren't themselves endogenous (mother's age, education, etc.)
-
-
-## Adding Fixed Effects {.smaller}
-
-- Fixed effects go in the **second slot**
-- Absorbed efficiently --- much faster than creating dummies on big data
-
-. . .
-
-```r
-# Illustrative
-tsls_fe <- feols(mom_worked ~ age + education |
-                     state |
-                     morekids ~ samesex,
-                 data = ae_sim)
-```
-
-. . .
-
-- Equivalent to including state dummies in *both* stages, but vastly faster
-
-
-## Multiple Instruments {.smaller}
-
-- Adding a second instrument is just a `+` in the first-stage formula
-
-. . .
-
-```r
-# Illustrative: add 'twins' as a second instrument for fertility
-tsls_multi <- feols(mom_worked ~ 1 |
-                        0 |
-                        morekids ~ samesex + twins,
-                    data = ae_sim)
-```
-
-. . .
-
-**Why might you want multiple instruments?**
-
-- More first-stage variation in $X$ $\to$ generally smaller standard errors and tighter inference
-- Lets you *cross-check* your instruments: if two supposedly valid instruments produce very different 2SLS estimates, at least one is probably bad
-
-. . .
-
-**What does "overidentified" mean?**
-
-- More instruments than endogenous variables $\to$ the model is **overidentified**
-- 2SLS combines the instruments into a single weighted prediction of $X$
-
-. . .
-
-**But more instruments aren't free**
-
-- Each new instrument carries its **own exclusion restriction** to defend --- one bad instrument contaminates the whole estimate
-- The "**many weak instruments**" problem: adding marginally-relevant instruments can *amplify* finite-sample bias and drag 2SLS back toward OLS
-- A few strong instruments usually beat many weak ones
-
-
-## Cluster-Robust Standard Errors {.smaller}
-
-- IV standard errors are sensitive to within-cluster correlation
-- `feols()` makes this easy:
-
-. . .
-
-```r
-# Cluster at estimation time
-feols(mom_worked ~ 1 | 0 | morekids ~ samesex,
-      cluster = ~ state,
-      data = ae_sim)
-
-# Or after the fact
-summary(tsls, cluster = ~ state)
-```
-
-. . .
-
-- Same advice as for DiD: cluster at the level of treatment assignment
+- Can also easily add fixed effects
 
 
 # Weak Instruments
