@@ -66,15 +66,17 @@ ae_sim <- tibble(
 
 ## Why IV? {.smaller}
 
-- Every causal design so far needs *something*:
+- Every causal design so far needs *something* to work:
   - RCTs need randomization; FE needs panel data; DiD needs a control group and parallel trends
-- What if we have none of these: one cross-section and an endogenous treatment?
+- What if we have none of these and are back at *cross-sectional data* with no random assignment?
 - Today: a different angle on causal inference, **instrumental variables (IV)**
 
 
 ## When OLS Fails {.smaller}
 
 - Recall the OLS unbiasedness condition: the **zero conditional mean assumption**
+
+. . .
 
 $$
 E[\mu \mid X] = 0
@@ -111,8 +113,10 @@ $$
 :::
 ::::
 
+. . .
+
 - IV finds an external variable $Z$, the **instrument**, that "zooms in" on the exogenous variation in $X$
-- We then use *only* that variation to estimate the causal effect
+- We then use *only* that variation in our estimate. If everything goes well, it will also identify a causal effect!
 :::
 
 
@@ -135,9 +139,9 @@ $Z$ affects $Y$ **only through** $X$. There is no direct effect of $Z$ on $Y$.
 
 - **Question:** does having a third child reduce a mother's labor force participation?
   - Kids are a leading explanation for the gender gap in pay you saw in Unit 7
-- **Problem:** career-oriented women have fewer kids *and* work more, so OLS mixes the two
+- **Problem:** career-oriented women have fewer kids *and* work more, so OLS mixes the two and a regression like $\text{In LF} = \beta_0 + \beta1(Num. kids) + \mu_{it}$ will be biased.
 - **Instrument:** were the first two children the **same sex**?
-  - Parents like a mix: two boys or two girls $\to$ more likely to try for a third
+  - Intuition: Parents like a mix! two boys or two girls $\to$ more likely to have a third.
 
 
 ```{r}
@@ -216,14 +220,15 @@ draw_iv_diagram()
   - Testable. We'll check it in the first stage
 - **Exclusion:** does having two kids of the same sex affect mom's work *only* through having a third child?
   - A child's sex is essentially chance, so it's unrelated to career orientation ($\mu$)
-  - But can you think of a direct channel? Two boys can share clothes and a room, so a third child costs less (Rosenzweig & Wolpin 2000)
-
+  - But can you think of a direct channel? If so, instrument may not be valid!
 
 
 
 ## Simulated Data: OLS Gets It Wrong {.smaller}
 
 - 50,000 simulated mothers built to mimic Angrist & Evans. The true effect of a third child is $-0.10$
+
+. . .
 
 | Variable | Role | Effect |
 |:---------|:-----|:-------|
@@ -277,7 +282,7 @@ The coefficient $\hat{\beta}_1^{2SLS}$ is our causal estimate
 #| echo: true
 
 first_stage <- lm(morekids ~ samesex, data = ae_sim)
-round(summary(first_stage)$coefficients, 4)
+summary(first_stage)
 ```
 
 ```{r}
@@ -288,12 +293,14 @@ fs_t <- summary(first_stage)$coefficients["samesex", "t value"]
 
 - Moms whose first two kids are the same sex are `r sprintf("%.1f", 100 * coef(first_stage)["samesex"])` percentage points more likely to have a third child
 - The first stage has two jobs:
-  1. **Check relevance:** does $Z$ really move $X$? Here $t$ = `r sprintf("%.1f", fs_t)`, so $F = t^2$ = `r round(fs_t^2)`: a strong first stage
+  1. **Check relevance:** does $Z$ really move $X$? Here $F = `r round(fs_t^2)`$: a strong first stage!
   2. **Build $\hat{X}$:** the predicted values we use in stage 2
+
+## Stage 1: The First Stage {.smaller}
 
 ::: {.callout-note}
 ## Reminder: the F-test (Unit 6)
-An F-test asks whether a set of coefficients are **all zero**. In the first stage, $H_0: \pi_1 = 0$ (the instrument doesn't move $X$). With one instrument, $F = t^2$. A bigger $F$ means a stronger instrument.
+We use an F-test to test the strength of our first-stage (i.e., the relevance criteria). An F-test asks whether a set of coefficients are **all zero**. In the first stage, $H_0: \pi_1 = 0$ (the instrument doesn't move $X$). A bigger $F$ means a stronger instrument!
 :::
 
 
@@ -374,7 +381,7 @@ ggplot(coef_comp, aes(x = Estimate, y = Model, color = Model)) +
 
 - OLS is too negative: less career-oriented women have more kids *and* work less
 - IV's CI covers the truth but is `r round(se(tsls)["fit_morekids"] / se(ols)["morekids"])` times wider: the good variation is only `r round(100 * r2(feols(morekids ~ samesex, data = ae_sim), "r2"), 1)`% of the variation in fertility (first-stage $R^2$)
-- IV is the effect for **compliers**: moms who had a third child *because* the first two matched
+- An important note: IV does *not* estimate the ATT! Instead, it is the effect for **compliers**: moms who had a third child *because* the first two matched (often called the LATE)
 
 
 ## Weak Instruments {.smaller}
